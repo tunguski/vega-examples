@@ -15,7 +15,7 @@ panel needs no extra state). Controls emit on **change** (blur), so typing in a 
 regenerate — and reset the caret — on every keystroke.
 -}
 
-import Field exposing (Field)
+import Form.Editor as FE
 import Html exposing (Html, div, input, label, node, option, select, text, textarea)
 import Html.Attributes exposing (checked, class, placeholder, rows, selected, type_, value)
 import Html.Events exposing (on)
@@ -33,57 +33,80 @@ view _ source =
             Wizard.headers form.csv
     in
     div [ class "wiz-panel" ]
-        [ field "Chart type"
-            (picker Wizard.markChoices #mark form)
-        , field "Data (CSV)"
-            (textarea
-                [ class "wiz-input wiz-csv", rows 8, value form.csv, onEditField #csv form ]
-                []
-            )
-        , field "X axis"
-            (twin
-                (picker cols #xField form)
-                (picker Wizard.typeChoices #xType form)
-            )
-        , field "Y axis"
-            (twin
-                (picker cols #yField form)
-                (picker Wizard.typeChoices #yType form)
-            )
-        , field "Colour by"
-            (picker ("" :: cols) #color form)
-        , advanced form
+        [ FE.view (basicEditor cols) Wizard.generate form
+        , node "details"
+            [ class "wiz-advanced" ]
+            [ node "summary" [ class "wiz-summary" ] [ text "Advanced" ]
+            , FE.view advancedEditor Wizard.generate form
+            ]
         ]
 
 
-{-| The folded "Advanced" section: chart title, size and mark options. -}
-advanced : Form -> Html String
-advanced form =
-    node "details"
-        [ class "wiz-advanced" ]
-        [ node "summary" [ class "wiz-summary" ] [ text "Advanced" ]
-        , field "Title"
-            (textField "Chart title" #title form)
-        , field "Size (width × height)"
-            (twin
-                (textField "width" #width form)
-                (textField "height" #height form)
-            )
-        , field "Mark options"
-            (twin
-                (checkboxField "Tooltip" #tooltip form)
-                (checkboxField "Point markers" #point form)
-            )
-        , field "Opacity (0–1)"
-            (textField "1" #opacity form)
-        , field "Interpolate (line/area)"
-            (picker Wizard.interpolateChoices #interpolate form)
-        , field "Inner radius (donut)"
-            (textField "0" #innerRadius form)
-        ]
+basicEditor : List String -> FE.EditorOf Form
+basicEditor cols =
+    (derive FE.EditorOf Form)
+        |> FE.toBuilder
+        |> FE.label #mark "Chart type"
+        |> FE.withWidget #mark (wizSelect Wizard.markChoices)
+        |> FE.label #csv "Data (CSV)"
+        |> FE.withWidget #csv wizTextarea
+        |> FE.label #xField "X axis field"
+        |> FE.withWidget #xField (wizSelect cols)
+        |> FE.label #xType "X axis type"
+        |> FE.withWidget #xType (wizSelect Wizard.typeChoices)
+        |> FE.label #yField "Y axis field"
+        |> FE.withWidget #yField (wizSelect cols)
+        |> FE.label #yType "Y axis type"
+        |> FE.withWidget #yType (wizSelect Wizard.typeChoices)
+        |> FE.label #color "Colour by"
+        |> FE.withWidget #color (wizSelect ("" :: cols))
+        |> FE.hide #title
+        |> FE.hide #width
+        |> FE.hide #height
+        |> FE.hide #tooltip
+        |> FE.hide #point
+        |> FE.hide #opacity
+        |> FE.hide #interpolate
+        |> FE.hide #innerRadius
+        |> FE.build
 
 
-field : String -> Html String -> Html String
+advancedEditor : FE.EditorOf Form
+advancedEditor =
+    (derive FE.EditorOf Form)
+        |> FE.toBuilder
+        |> FE.hide #mark
+        |> FE.hide #csv
+        |> FE.hide #xField
+        |> FE.hide #xType
+        |> FE.hide #yField
+        |> FE.hide #yType
+        |> FE.hide #color
+        |> FE.label #title "Title"
+        |> FE.placeholder #title "Chart title"
+        |> FE.withWidget #title wizText
+        |> FE.label #width "Width"
+        |> FE.placeholder #width "width"
+        |> FE.withWidget #width wizText
+        |> FE.label #height "Height"
+        |> FE.placeholder #height "height"
+        |> FE.withWidget #height wizText
+        |> FE.label #tooltip "Tooltip"
+        |> FE.withWidget #tooltip wizCheck
+        |> FE.label #point "Point markers"
+        |> FE.withWidget #point wizCheck
+        |> FE.label #opacity "Opacity (0–1)"
+        |> FE.placeholder #opacity "1"
+        |> FE.withWidget #opacity wizText
+        |> FE.label #interpolate "Interpolate (line/area)"
+        |> FE.withWidget #interpolate (wizSelect Wizard.interpolateChoices)
+        |> FE.label #innerRadius "Inner radius (donut)"
+        |> FE.placeholder #innerRadius "0"
+        |> FE.withWidget #innerRadius wizText
+        |> FE.build
+
+
+field : String -> Html msg -> Html msg
 field labelText control =
     div [ class "wiz-field" ]
         [ div [ class "wiz-field-label" ] [ text labelText ]
@@ -91,60 +114,66 @@ field labelText control =
         ]
 
 
-twin : Html String -> Html String -> Html String
-twin a b =
-    div [ class "wiz-twin" ] [ a, b ]
+wizSelect : List String -> FE.Widget String
+wizSelect choices =
+    FE.customWidget
+        (\lbl _ current onChange ->
+            field lbl
+                (select [ class "wiz-input", onChangeValue onChange ]
+                    (List.map
+                        (\c ->
+                            option [ value c, selected (c == current) ]
+                                [ text
+                                    (if c == "" then
+                                        "(none)"
 
-
-{-| A `<select>` whose choice updates `f` on `form` and emits the regenerated source. -}
-picker : List String -> Field Form String -> Form -> Html String
-picker choices f form =
-    let
-        current =
-            f.get form
-    in
-    select [ class "wiz-input", onEditField f form ]
-        (List.map
-            (\c ->
-                option [ value c, selected (c == current) ]
-                    [ text
-                        (if c == "" then
-                            "(none)"
-
-                         else
-                            c
+                                     else
+                                        c
+                                    )
+                                ]
                         )
+                        choices
+                    )
+                )
+        )
+
+
+wizTextarea : FE.Widget String
+wizTextarea =
+    FE.customWidget
+        (\lbl _ val onChange ->
+            field lbl
+                (textarea [ class "wiz-input wiz-csv", rows 8, value val, onChangeValue onChange ] [])
+        )
+
+
+wizText : FE.Widget String
+wizText =
+    FE.customWidget
+        (\lbl hint val onChange ->
+            field lbl
+                (input [ class "wiz-input", placeholder hint, value val, onChangeValue onChange ] [])
+        )
+
+
+wizCheck : FE.Widget Bool
+wizCheck =
+    FE.customWidget
+        (\lbl _ val onChange ->
+            div [ class "wiz-field" ]
+                [ label [ class "wiz-check" ]
+                    [ input [ type_ "checkbox", checked val, onChangeChecked onChange ] []
+                    , text (" " ++ lbl)
                     ]
-            )
-            choices
+                ]
         )
 
 
-textField : String -> Field Form String -> Form -> Html String
-textField hint f form =
-    input [ class "wiz-input", placeholder hint, value (f.get form), onEditField f form ] []
+onChangeValue : (String -> msg) -> Html.Attribute msg
+onChangeValue toMsg =
+    on "change" (Decode.map toMsg (Decode.at [ "target", "value" ] Decode.string))
 
 
-checkboxField : String -> Field Form Bool -> Form -> Html String
-checkboxField labelText f form =
-    label [ class "wiz-check" ]
-        [ input [ type_ "checkbox", checked (f.get form), onCheckField f form ] []
-        , text (" " ++ labelText)
-        ]
-
-
-{-| Emit the regenerated source from a control's new string value, on change (blur). -}
-onEditField : Field Form String -> Form -> Html.Attribute String
-onEditField f form =
-    on "change"
-        (Decode.map (\v -> Wizard.generate (f.set v form))
-            (Decode.at [ "target", "value" ] Decode.string)
-        )
-
-
-onCheckField : Field Form Bool -> Form -> Html.Attribute String
-onCheckField f form =
-    on "change"
-        (Decode.map (\b -> Wizard.generate (f.set b form))
-            (Decode.at [ "target", "checked" ] Decode.bool)
-        )
+onChangeChecked : (Bool -> msg) -> Html.Attribute msg
+onChangeChecked toMsg =
+    on "change" (Decode.map toMsg (Decode.at [ "target", "checked" ] Decode.bool))
